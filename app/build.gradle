@@ -1,0 +1,98 @@
+plugins { id 'com.android.application' }
+
+// Build-time compat switch: -PmemsnapCompat=true produces the backend-
+// compatible variant (legacy output/broadcasts/short delay); default is
+// the stealth variant.
+def compatDefault = (findProperty('memsnapCompat') ?: 'false').toBoolean()
+
+def releaseStoreFileProp = findProperty('RELEASE_STORE_FILE') ?: System.getenv('RELEASE_STORE_FILE')
+def releaseStorePasswordProp = findProperty('RELEASE_STORE_PASSWORD') ?: System.getenv('RELEASE_STORE_PASSWORD')
+def releaseKeyAliasProp = findProperty('RELEASE_KEY_ALIAS') ?: System.getenv('RELEASE_KEY_ALIAS')
+def releaseKeyPasswordProp = findProperty('RELEASE_KEY_PASSWORD') ?: System.getenv('RELEASE_KEY_PASSWORD')
+def hasReleaseSigning = releaseStoreFileProp && releaseStorePasswordProp && releaseKeyAliasProp && releaseKeyPasswordProp
+
+android {
+    namespace 'com.viz.uires'
+    compileSdk 35
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStoreFileProp)
+                storePassword releaseStorePasswordProp
+                keyAlias releaseKeyAliasProp
+                keyPassword releaseKeyPasswordProp
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId compatDefault ? 'com.ctf.dexdumper' : 'com.viz.uires'
+        buildConfigField 'boolean', 'COMPAT_DEFAULT', compatDefault.toString()
+        minSdk 23
+        // target 23 便于在测试机上使用 XSharedPreferences 的 world-readable 兼容路径。
+        targetSdk 23
+        versionCode 3
+        versionName '2.0'
+
+        ndkVersion '28.2.13676358'
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lint {
+        // 本模块不是上架 Google Play 的普通 App；targetSdk 23 是为了兼容 LSPosed/XSharedPreferences。
+        disable 'ExpiredTargetSdkVersion'
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    buildTypes {
+        release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+            // AGP 9 DSL：R8 收缩/混淆 + 资源收缩。The entry and callback class
+            // names are already innocuous and are kept verbatim because
+            // xposed_init and RegisterNatives reference them by name.
+            optimization {
+                enable = true
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                          'proguard-rules.pro'
+        }
+        debug {
+            optimization {
+                enable = true
+            }
+        }
+    }
+}
+
+dependencies {
+    compileOnly 'de.robv.android.xposed:api:82'
+    // Modern libxposed API (META-INF/xposed/java_init.list entry).
+    compileOnly 'io.github.libxposed:api:101.0.1'
+}
